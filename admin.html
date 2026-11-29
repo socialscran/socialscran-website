@@ -441,7 +441,7 @@ footer {
             </div>
 
             <div class="version">
-                V0.9.10 · Smart Tagging
+                V0.9.11 · Smart Postcode Extraction
             </div>
         </div>
 
@@ -1771,7 +1771,7 @@ function restaurantFields(record) {
     );
 
     const postcodeInput = $("field-postcode");
-    const postcodeStatus = createElement("p", "Enter a full UK postcode to look up coordinates and food businesses automatically.", "muted");
+    const postcodeStatus = createElement("p", "Enter a UK postcode or paste a full address from Google Maps. Coordinates and food businesses are looked up automatically.", "muted");
     const businessSelect = document.createElement("select");
     businessSelect.hidden = true;
     businessSelect.setAttribute("aria-label", "Food businesses at postcode");
@@ -1816,7 +1816,15 @@ function restaurantFields(record) {
             postcodeStatus.textContent = businesses.length ? "Select a registered food business below. Source: Food Standards Agency. Check details before saving." : "No matching food businesses found. Enter address manually; postcode coordinates are filled.";
         } catch(e) { if(sameRequest(n,code)) postcodeStatus.textContent = "Postcode coordinates filled. Food business lookup unavailable; enter address manually."; }
     }
+    function extractPostcode(value) {
+        const matches = [...String(value || "").toUpperCase().matchAll(/\b(?:GIR\s*0AA|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/g)];
+        if (!matches.length) return "";
+        const code = normalize(matches[matches.length - 1][0]);
+        return valid(code) ? code.slice(0, -3) + " " + code.slice(-3) : "";
+    }
     postcodeInput.addEventListener("input", () => {
+        const extracted = extractPostcode(postcodeInput.value);
+        if (extracted) postcodeInput.value = extracted;
         clearTimeout(timer); const n = ++revision; const code = normalize(postcodeInput.value);
         businessSelect.hidden = true; businesses = []; postcodeResult = null;
         if (!valid(code)) { postcodeStatus.textContent = "Enter a complete UK postcode."; return; }
