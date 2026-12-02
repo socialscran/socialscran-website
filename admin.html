@@ -441,7 +441,7 @@ footer {
             </div>
 
             <div class="version">
-                V0.9.11 · Smart Postcode Extraction
+                V0.9.12 · Photo Support & Postcode Improvements
             </div>
         </div>
 
@@ -1802,9 +1802,9 @@ function restaurantFields(record) {
             if (!field("city")) $("field-city").value = r.admin_district || "";
             editorDirty = true;
             postcodeStatus.textContent = "Approximate postcode coordinates filled. Searching food businesses…";
-        } catch(e) { if(sameRequest(n,code)) postcodeStatus.textContent = errorText(e); return; }
+        } catch(e) { if(sameRequest(n,code)) postcodeStatus.textContent = "Postcode coordinates unavailable. Searching food businesses…"; }
         try {
-            const params = new URLSearchParams({address: postcodeResult.postcode, pageSize:"100", pageNumber:"1"});
+            const params = new URLSearchParams({address: postcodeResult?.postcode || (code.slice(0,-3)+" "+code.slice(-3)), pageSize:"100", pageNumber:"1"});
             const response = await fetch("https://api.ratings.food.gov.uk/Establishments?" + params, {headers:{"x-api-version":"2","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
             if (!response.ok) throw new Error("Food business lookup unavailable");
             const json = await response.json();
@@ -1813,8 +1813,8 @@ function restaurantFields(record) {
             businessSelect.replaceChildren(new Option("Select a food business (optional)", ""));
             businesses.forEach((b,i)=>businessSelect.append(new Option([b.BusinessName,b.AddressLine1,b.AddressLine2].filter(Boolean).join(" — "),String(i))));
             businessSelect.hidden = !businesses.length;
-            postcodeStatus.textContent = businesses.length ? "Select a registered food business below. Source: Food Standards Agency. Check details before saving." : "No matching food businesses found. Enter address manually; postcode coordinates are filled.";
-        } catch(e) { if(sameRequest(n,code)) postcodeStatus.textContent = "Postcode coordinates filled. Food business lookup unavailable; enter address manually."; }
+            postcodeStatus.textContent = businesses.length ? "Select a registered food business below. Source: Food Standards Agency. Check details before saving." : "No matching food businesses found. Enter address and any missing coordinates manually.";
+        } catch(e) { if(sameRequest(n,code)) postcodeStatus.textContent = "Food business lookup unavailable; enter address and any missing coordinates manually."; }
     }
     function extractPostcode(value) {
         const matches = [...String(value || "").toUpperCase().matchAll(/\b(?:GIR\s*0AA|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/g)];
@@ -1846,7 +1846,7 @@ function restaurantFields(record) {
         if (precise) { $("field-latitude").value = lat; $("field-longitude").value = lon; }
         else if (postcodeResult) { $("field-latitude").value = postcodeResult.latitude ?? ""; $("field-longitude").value = postcodeResult.longitude ?? ""; }
         editorDirty = true;
-        postcodeStatus.textContent = (precise ? "Business address and registered coordinates filled." : "Business address filled; coordinates are approximate postcode centre.") + duplicateNotice();
+        postcodeStatus.textContent = (precise ? "Business address and registered coordinates filled." : "Business address filled; verify coordinates before saving.") + duplicateNotice();
     });
     const latitude = addField(
         "latitude",
@@ -2021,7 +2021,7 @@ function videoFields(record) {
         $("editor-fields").append(branches);
     }
     addCheckbox("approve_creator", "Approve newly created TikTok creators", false);
-    addHelp("Paste TikTok video URLs, one per line. Creators are matched automatically. Short links can be resolved after the TikTok resolver is deployed. Only approve videos and creators when you have checked permission and the correct branch.");
+    addHelp("Paste TikTok video or photo URLs, one per line. Creators are matched automatically. Short links can be resolved after the TikTok resolver is deployed. Only approve videos and creators when you have checked permission and the correct branch.");
     addField(
         "title",
         "Video title (optional)",
@@ -2046,7 +2046,7 @@ function openExtensionImport() {
     if (!raw || !data.restaurants.length || !$("editor-modal").hidden) return;
     let url;
     try { url = new URL(raw); } catch { return; }
-    if (url.protocol !== "https:" || url.hostname !== "www.tiktok.com" || !/^\/@[a-zA-Z0-9._]+\/video\/\d+\/?$/.test(url.pathname)) return;
+    if (url.protocol !== "https:" || url.hostname !== "www.tiktok.com" || !/^\/@[a-zA-Z0-9._]+\/(?:video|photo)\/\d+\/?$/.test(url.pathname)) return;
     openEditor("video_reviews", {video_url: url.origin + url.pathname});
     if (!$("editor-modal").hidden) {
         editorDirty = true;
@@ -2234,26 +2234,26 @@ function parseVideo(platform, rawUrl) {
         }
 
         const match = url.pathname.match(
-            /^\/(@[^/]+)\/video\/(\d+)\/?$/
+            /^\/(@[^/]+)\/(video|photo)\/(\d+)\/?$/
         );
 
         if (!match) {
 
             throw new Error(
-                "Could not find a TikTok video ID. " +
+                "Could not find a TikTok video or photo post ID. " +
                 "Open the original video and copy its full URL."
             );
         }
 
         return {
 
-            id: match[2],
+            id: match[3],
 
             url:
                 "https://www.tiktok.com/" +
                 match[1] +
-                "/video/" +
-                match[2]
+                "/" + match[2] + "/" +
+                match[3]
 
         };
     }

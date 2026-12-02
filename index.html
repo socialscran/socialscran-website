@@ -628,7 +628,7 @@ input:focus-visible {
   </div>
 
   <div id="tag-filter"><strong>Food filters</strong><div id="tag-buttons"></div><div class="filter-actions"><button id="clear-tags" class="pill">Clear food filters</button><button id="filter-done" class="pill active">Done</button></div></div></div>
-  <div id="map-info" class="compact-menu" hidden><strong>Map legend</strong><div class="legend"><span>⚪ Standard</span><span style="color:#ff7540">● Popular</span><span style="color:#ef4444">● Trending</span><span style="color:#c99400">● Hotspot</span></div><small>V0.9.7 · Map Circles</small></div>
+  <div id="map-info" class="compact-menu" hidden><strong>Map legend</strong><div class="legend"><span>⚪ Standard</span><span style="color:#ff7540">● Popular</span><span style="color:#ef4444">● Trending</span><span style="color:#c99400">● Hotspot</span></div><small>V0.9.12 · Photo Support</small></div>
   <div id="status" role="status"></div>
 
 </div>
@@ -1601,6 +1601,9 @@ function embedUrl(video) {
 }
 
 function originalUrl(video) {
+  if (video.platform === "tiktok") {
+    try { const u = new URL(video.video_url); if (u.protocol === "https:" && ["www.tiktok.com","tiktok.com"].includes(u.hostname) && /^\/@[A-Za-z0-9._]+\/(video|photo)\/\d+\/?$/.test(u.pathname)) return "https://www.tiktok.com" + u.pathname; } catch {}
+  }
 
   const id = encodeURIComponent(
     video.platform_video_id
