@@ -441,7 +441,7 @@ footer {
             </div>
 
             <div class="version">
-                V0.9.12 · Photo Support & Postcode Improvements
+                V0.9.13 · Reliable Postcode Lookup
             </div>
         </div>
 
@@ -1804,10 +1804,8 @@ function restaurantFields(record) {
             postcodeStatus.textContent = "Approximate postcode coordinates filled. Searching food businesses…";
         } catch(e) { if(sameRequest(n,code)) postcodeStatus.textContent = "Postcode coordinates unavailable. Searching food businesses…"; }
         try {
-            const params = new URLSearchParams({address: postcodeResult?.postcode || (code.slice(0,-3)+" "+code.slice(-3)), pageSize:"100", pageNumber:"1"});
-            const response = await fetch("https://api.ratings.food.gov.uk/Establishments?" + params, {headers:{"x-api-version":"2","Accept":"application/json"},signal:AbortSignal.timeout(12000)});
-            if (!response.ok) throw new Error("Food business lookup unavailable");
-            const json = await response.json();
+            const {data: json, error} = await db.functions.invoke("lookup-food-businesses", {body:{postcode:code}});
+            if (error || !Array.isArray(json?.establishments)) throw new Error("Food business lookup unavailable");
             if (!sameRequest(n,code) || busy) return;
             businesses = (json.establishments || []).filter(b => normalize(b.PostCode) === code).sort((a,b)=>String(a.BusinessName).localeCompare(String(b.BusinessName)));
             businessSelect.replaceChildren(new Option("Select a food business (optional)", ""));
