@@ -427,6 +427,13 @@ footer {
 #extra-branches label {display:block;}
 #extra-branches input {width:auto;}
 [hidden] {display:none !important;}
+
+:root{--orange:#90f1ab;--background:#071f19;--card:#102f25;--border:#315145;--text:#f9f5ec;--muted:#b6c9bf}
+header{background:#09291e} input,select,textarea{background:#09261e;border-color:#466155;color:var(--text)}
+.btn{color:#09291e}.btn-secondary,.close{background:#25483a;color:var(--text)}
+.brand{display:flex;align-items:center;gap:8px;color:#f9f5ec}.brand .brand-word{color:var(--text)}.brand-logo{color:#368663;flex-shrink:0}
+#tag-options .btn{padding:8px 10px;font-size:13px}.editor-footer button{min-width:0}
+@media(max-width:600px){main{padding:10px}.modal{padding:5px}.modal-content{max-height:94dvh}.editor-body{padding:5px 13px 16px}.modal-header{padding:12px 14px}.editor-footer{padding:10px;gap:6px}.editor-footer button{padding:11px 6px;font-size:13px}.brand{font-size:22px}}
 </style>
 </head>
 
@@ -437,11 +444,11 @@ footer {
 
         <div>
             <div class="brand">
-                Social<span>Scran</span> 🍔
+                <svg class="brand-logo" width="40" height="40" viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" d="M4 12 39 2l4 9L8 21z"/><path fill="#f9f5ec" d="m11 10 5-1.4 8 8-5 1.4zm14-4 5-1.4 8 8-5 1.4z"/><rect x="4" y="19" width="40" height="26" rx="6" fill="currentColor"/><g fill="none" stroke="#f9f5ec" stroke-width="2.3" stroke-linecap="round"><path d="M11 24v7q0 4 4 4t4-4v-7m-4 0v18"/></g><path fill="#f9f5ec" d="M24 24q-5 1-5 12h4v6h2V24zM30 25q0-1 1-.5l10 6.5q1 1 0 2l-10 6.5q-1 .5-1-.5z"/></svg><span class="brand-word">Social<span>Scran</span></span>
             </div>
 
             <div class="version">
-                V0.9.13 · Reliable Postcode Lookup
+                V0.9.14 · Fast Entry &amp; Auto Approval
             </div>
         </div>
 
@@ -1225,7 +1232,7 @@ function renderHome(container, query) {
         const rows=chosen.filter(x=>x.box.checked);
         if(!rows.length || busy || !confirm("Approve "+rows.length+" selected records?"))return;
         busy=true; let count=0;
-        try { await requireAdmin(); for(const x of rows){const res=await db.from(x.table).update({approved:true}).eq("id",x.record.id).select("id").single();if(res.error)throw res.error;count++;} }
+        try { await requireAdmin(); for(const x of rows){await checkManualApproval(x.table,x.record);const res=await db.from(x.table).update({approved:true}).eq("id",x.record.id).select("id").single();if(res.error)throw res.error;count++;} }
         catch(e){showMessage("dashboard-message",errorText(e),"error");}
         finally{busy=false;await loadData();showMessage("dashboard-message",count+" of "+rows.length+" selected records approved.",count===rows.length?"success":"error");}
     }); container.append(bulk);
@@ -1236,6 +1243,9 @@ function renderHome(container, query) {
         if(table==="video_reviews"){card.append(createElement("p",restaurantName(record.restaurant_id)+" · "+creatorName(record.creator_id),"muted"));if(!data.restaurants.some(r=>r.id===record.restaurant_id&&r.approved)||!data.creators.some(c=>c.id===record.creator_id&&c.approved))card.append(createElement("p","Restaurant or creator still needs approval.","muted"));}
         const actions=createElement("div",null,"actions");actions.append(makeButton("Review / edit","btn btn-secondary",()=>openEditor(table,record)),makeButton("Approve","btn",()=>toggleApproval(table,record)));card.append(actions);container.append(card);}
     }
+    const missingTags=data.restaurants.filter(r=>!tagsFrom(r.category).length && [r.name,r.city].join(" ").toLowerCase().includes(query));
+    container.append(createElement("h3","Restaurants missing food tags · "+missingTags.length));
+    for(const r of missingTags){const card=createElement("div",null,"card");card.append(createElement("strong",r.name+" · "+r.city),makeButton("Add tags","btn",()=>openEditor("restaurants",r)));container.append(card);}
     container.append(createElement("h3","Restaurants needing videos"));
     for(const r of data.restaurants.filter(r=>approvedVideoCount(r.id)<6&&[r.name,r.city].join(" ").toLowerCase().includes(query)).sort((a,b)=>approvedVideoCount(a.id)-approvedVideoCount(b.id))){const card=createElement("div",null,"card");card.append(createElement("strong",r.name+" · "+r.city),createElement("p",approvedVideoCount(r.id)+"/6 approved reviews","muted"),makeButton("Find videos","btn btn-secondary",()=>{$("video-target").value=r.id;renderVideoTarget();$("video-workbench").scrollIntoView({behavior:"smooth"});}),makeButton("Add videos","btn",()=>openEditor("video_reviews",{restaurant_id:r.id})));container.append(card);}
 }
@@ -1630,7 +1640,7 @@ function addHelp(text) {
    RESTAURANT FIELDS
 ========================================= */
 
-const FOOD_TAGS = ["British", "American", "Italian", "Indian", "Chinese", "Japanese", "Korean", "Thai", "Mexican", "Turkish", "Brazilian", "Greek", "Caribbean", "Vietnamese", "Middle Eastern", "Burgers", "Pizza", "Steak", "Sandwiches", "Sushi", "Pasta", "Seafood", "BBQ", "Fried Chicken", "Desserts", "Breakfast", "Street Food", "Fine Dining", "Buffet", "Takeaway", "Caf\u00e9", "Pub Food", "Casual Dining", "Halal", "Vegan", "Vegetarian", "Gluten Free"];
+const FOOD_TAGS = ["British", "American", "Italian", "Indian", "Chinese", "Japanese", "Korean", "Thai", "Mexican", "Turkish", "Brazilian", "Greek", "Caribbean", "Vietnamese", "Middle Eastern", "Spanish", "Portuguese", "Mediterranean", "French", "Lebanese", "African", "Ethiopian", "Filipino", "Malaysian", "Indonesian", "Pakistani", "Bangladeshi", "Sri Lankan", "Nepalese", "Tapas", "Burgers", "Pizza", "Steak", "Sandwiches", "Sushi", "Pasta", "Seafood", "BBQ", "Fried Chicken", "Desserts", "Breakfast", "Street Food", "Fine Dining", "Buffet", "Takeaway", "Caf\u00e9", "Pub Food", "Casual Dining", "Halal", "Vegan", "Vegetarian", "Gluten Free"];
 function tagsFrom(value) { return String(value || "").split(/[,;]+/).map(t => t.trim()).filter(Boolean).map(t => FOOD_TAGS.find(x => x.toLowerCase() === t.toLowerCase()) || ({burger:"Burgers",sandwich:"Sandwiches",english:"British",barbecue:"BBQ",cafe:"Café"}[t.toLowerCase()]) || t); }
 const DIET_TAGS = new Set(["Halal","Vegan","Vegetarian","Gluten Free"]);
 function smartTags(name, cuisine = "", type = "", restaurants = data.restaurants) {
@@ -1640,8 +1650,14 @@ function smartTags(name, cuisine = "", type = "", restaurants = data.restaurants
     const add = tags => tags.forEach(tag => { if (FOOD_TAGS.includes(tag) && !DIET_TAGS.has(tag)) out.add(tag); });
     if (!n) return [];
     for (const r of restaurants) if (norm(r.name) === n) add(tagsFrom(r.category));
-    add(tagsFrom(cuisine));
+    add(tagsFrom(cuisine.replace(/_/g," ").replace(/\|/g,",")));
+    if (n === "yannis and daddy" || n === "yannis daddy") add(["Spanish"]);
     const rules = [
+        [/\b(tapas|pinchos|pintxos|paella)\b/, ["Spanish","Tapas"]],
+        [/\b(portuguese|peri peri|piri piri)\b/, ["Portuguese"]],
+        [/\b(shawarma|falafel)\b/, ["Middle Eastern"]],
+        [/\b(dim sum|hot pot)\b/, ["Chinese"]],
+        [/\b(biryani|tandoori)\b/, ["Indian"]],
         [/\b(pizza|pizzeria|dominos|pizza hut|papa johns)\b/, ["Pizza"]],
         [/\b(burger|burgers|mcdonalds|burger king|five guys|shake shack)\b/, ["Burgers"]],
         [/\b(kfc|popeyes|fried chicken|wingstop)\b/, ["Fried Chicken"]],
@@ -1663,7 +1679,7 @@ function smartTags(name, cuisine = "", type = "", restaurants = data.restaurants
         [/\b(takeaway|take away)\b/, ["Takeaway"]]
     ];
     for (const [pattern,tags] of rules) if (pattern.test(n) || pattern.test(c)) add(tags);
-    for (const tag of FOOD_TAGS.slice(0,15)) if (new RegExp("(?:^| )"+norm(tag)+"(?: |$)").test(n+" "+c)) add([tag]);
+    for (const tag of FOOD_TAGS.slice(0,28)) if (new RegExp("(?:^| )"+norm(tag)+"(?: |$)").test(n+" "+c)) add([tag]);
     if (t === "cafe") add(["Café"]);
     if (t === "takeaway sandwich shop" || t === "takeaway" || t === "fast food") add(["Takeaway"]);
     return [...out];
@@ -1671,6 +1687,8 @@ function smartTags(name, cuisine = "", type = "", restaurants = data.restaurants
 function restaurantFields(record) {
     const selectedTags = new Set(tagsFrom(record.category));
     const autoTags = new Set(), rejectedTags = new Set();
+    let showAllTags = false;
+    const quickTags = ["British","Italian","Indian","Chinese","Spanish","Tapas","Burgers","Pizza","Steak","Breakfast","Café","Street Food"];
     function applySmartTags(name, cuisine = "", type = "", reset = false) {
         if (record.id) return;
         if (reset) rejectedTags.clear();
@@ -1682,11 +1700,15 @@ function restaurantFields(record) {
     }
     function syncTags() { $("field-category").value = [...selectedTags].join(", "); editorDirty = true; }
     function paintTags() {
+        const search = $("tag-search")?.value.trim().toLowerCase() || "";
         const box = $("tag-options"); box.replaceChildren();
         for (const tag of [...new Set([...FOOD_TAGS,...selectedTags])]) {
+            if(search && !tag.toLowerCase().includes(search) && !selectedTags.has(tag)) continue;
+            if(!search && !showAllTags && !selectedTags.has(tag) && !quickTags.includes(tag)) continue;
             const b = makeButton((selectedTags.has(tag)?"✓ ":"")+tag, selectedTags.has(tag)?"btn":"btn btn-secondary", () => { if(busy)return; if(selectedTags.has(tag)){selectedTags.delete(tag);autoTags.delete(tag);rejectedTags.add(tag);}else{selectedTags.add(tag);rejectedTags.delete(tag);} syncTags(); paintTags(); });
             b.setAttribute("aria-pressed",String(selectedTags.has(tag))); box.append(b);
         }
+        if(!search) box.append(makeButton(showAllTags?"Show fewer tags":"Show all tags","btn btn-secondary",()=>{showAllTags=!showAllTags;paintTags();}));
     }
 
     const query = addField("lookup", "Find restaurant (name and city)", record.name || "");
@@ -1739,6 +1761,9 @@ function restaurantFields(record) {
     const categoryInput = addField("category", "Food tags", record.category, "text", false);
     categoryInput.readOnly = true;
     const tagBox = createElement("div"); tagBox.id = "tag-options"; tagBox.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:10px";
+    const tagSearch = addField("tag-search", "Find food tags", "", "search");
+    tagSearch.placeholder = "Search e.g. Spanish, Tapas, Burgers";
+    tagSearch.addEventListener("input",paintTags);
     $("editor-fields").append(tagBox); paintTags();
     const tagStatus = createElement("p", "Tags are suggested automatically for new restaurants. Verify dietary claims manually.", "muted"); tagStatus.id = "smart-tag-status";
     $("editor-fields").append(tagStatus);
@@ -1870,6 +1895,12 @@ function restaurantFields(record) {
 
     longitude.max = 180;
 
+    // Put address and lookup fields before tag selection on mobile.
+    if (!record.id) {
+        addField("initial_videos","TikTok links (optional — one per line)","","textarea");
+        addHelp("Save the restaurant and its reviews together. Only videos from approved creators with permission granted are automatically approved.");
+    }
+    for(const el of [categoryInput.previousElementSibling,categoryInput,tagSearch.previousElementSibling,tagSearch,tagBox,tagStatus]) $("editor-fields").append(el);
     const advanced = createElement("details");
     advanced.append(createElement("summary", "Advanced: map coordinates"));
     for (const el of [latitude, longitude]) advanced.append(el.previousElementSibling, el);
@@ -1880,6 +1911,7 @@ function restaurantFields(record) {
         "Latitude and longitude determine the restaurant pin."
     );
 
+    const extrasStart = $("editor-fields").children.length;
     addField(
         "opening_hours",
         "Opening hours",
@@ -1908,11 +1940,15 @@ function restaurantFields(record) {
         "url"
     );
 
+    const extras = createElement("details"); extras.append(createElement("summary","Optional: opening hours, description, website and image"));
+    for(const el of [...$("editor-fields").children].slice(extrasStart)) extras.append(el);
+    extras.open=Boolean(record.id); $("editor-fields").append(extras);
     addCheckbox(
         "approved",
         "Approved for public display",
-        record.approved
+        record.id ? record.approved : true
     );
+    if(!record.id) addHelp("New restaurants are approved by default. They remain off the public map until they have a visible review.");
 }
 
 
@@ -2018,19 +2054,18 @@ function videoFields(record) {
         for(const r of data.restaurants){const label=createElement("label");const c=document.createElement("input");c.type="checkbox";c.value=r.id;label.append(c,document.createTextNode(" "+r.name+" · "+r.city));branches.append(label);}
         $("editor-fields").append(branches);
     }
-    addCheckbox("approve_creator", "Approve newly created TikTok creators", false);
-    addHelp("Paste TikTok video or photo URLs, one per line. Creators are matched automatically. Short links can be resolved after the TikTok resolver is deployed. Only approve videos and creators when you have checked permission and the correct branch.");
+    addHelp("Paste TikTok video or photo URLs, one per line. Creators are matched automatically. Short links also work with the existing resolver.");
+    if(!record.id){
+        addCheckbox("hold_pending","Save as pending instead of automatically approving",false);
+        addHelp("Approved creators with permission marked Granted publish automatically. Unknown or hidden creators stay pending; declined creators are blocked.");
+    }
     addField(
         "title",
         "Video title (optional)",
         record.title
     );
 
-    addCheckbox(
-        "approved",
-        "Approved for public display",
-        record.approved
-    );
+    if(record.id) addCheckbox("approved","Approved for public display",record.approved);
 }
 
 
@@ -2365,7 +2400,6 @@ function buildPayload(table) {
 
         if (
             !field("name") ||
-            !field("category") ||
             !field("city") ||
             !field("address")
         ) {
@@ -2488,6 +2522,56 @@ function buildPayload(table) {
    SAVE RECORD
 ========================================= */
 
+function matchingCreator(creators, handle){
+    return creators.find(c=>String(c.tiktok_username || "").replace(/^@/,"").toLowerCase()===handle.toLowerCase());
+}
+function creatorHandle(video){
+    const handle=new URL(video.url).pathname.split("/")[1].slice(1);
+    if(!/^[A-Za-z0-9_.]+$/.test(handle)) throw new Error("Invalid TikTok username.");
+    return handle;
+}
+function mayAutoApprove(creator, permission, hold=false){
+    return !hold && creator?.approved === true && permission?.permission_status === "Granted";
+}
+async function currentCreatorState(){
+    const [creators,p]=await Promise.all([db.from("creators").select("*"),db.from("creator_permissions").select("*")]);
+    if(creators.error) throw creators.error;
+    if(p.error) throw new Error("Creator permissions could not be checked. No videos saved; refresh and try again.");
+    return {creators:creators.data||[],permissions:Object.fromEntries((p.data||[]).map(x=>[x.creator_id,x]))};
+}
+async function prepareVideos(raw){
+    const videos=[...new Map((await Promise.all(raw.split(/\s+/).filter(Boolean).map(resolveTikTok))).map(v=>[v.id,v])).values()];
+    if(!videos.length) throw new Error("Enter at least one TikTok URL.");
+    videos.forEach(creatorHandle);
+    return videos;
+}
+async function saveVideoLinks(ids,videos,hold=false,title=null){
+    if(!ids.length) throw new Error("Select a restaurant.");
+    const state=await currentCreatorState();
+    for(const v of videos){
+        const c=matchingCreator(state.creators,creatorHandle(v));
+        if(c && state.permissions[c.id]?.permission_status==="Declined") throw new Error("Permission declined for @"+creatorHandle(v)+". Remove that link before saving.");
+    }
+    const rows=[];
+    for(const v of videos){
+        const targets=ids.filter(id=>!data.video_reviews.some(r=>r.restaurant_id===id&&r.platform==="tiktok"&&r.platform_video_id===v.id));
+        if(!targets.length) continue;
+        if(data.video_reviews.some(r=>r.video_url===v.url && !targets.includes(r.restaurant_id))) throw new Error("This TikTok already exists on another restaurant. Check its existing record before linking another branch.");
+        const handle=creatorHandle(v);
+        let c=matchingCreator(state.creators,handle);
+        if(!c){
+            const res=await db.from("creators").insert({display_name:handle,tiktok_username:handle,verified:false,approved:false}).select("*").single();
+            if(res.error) throw res.error;
+            c=res.data;state.creators.push(c);
+        }
+        for(const id of targets) rows.push({restaurant_id:id,creator_id:c.id,platform:"tiktok",video_url:v.url,platform_video_id:v.id,title:videos.length===1?title:null,approved:mayAutoApprove(c,state.permissions[c.id],hold)});
+    }
+    if(rows.length){const res=await db.from("video_reviews").insert(rows);if(res.error) throw res.error;}
+    return {approved:rows.filter(r=>r.approved).length,pending:rows.filter(r=>!r.approved).length};
+}
+function videoSaveSummary(count){
+    return count.approved+" auto-approved, "+count.pending+" pending. Existing duplicates skipped.";
+}
 $("editor-form").addEventListener(
     "submit",
     async event => {
@@ -2501,6 +2585,7 @@ $("editor-form").addEventListener(
         busy = true;
 
         $("save-button").disabled = true;
+        $("save-next").disabled = true;
 
         $("close-editor").disabled = true;
 
@@ -2518,39 +2603,30 @@ $("editor-form").addEventListener(
 
             if(table === "video_reviews" && !editingId){
                 const ids=[...new Set([field("restaurant_id"),...Array.from(document.querySelectorAll("#extra-branches input:checked"),c=>c.value)])].filter(Boolean);
-                const videos=[...new Map((await Promise.all(field("video_url").split(/\s+/).filter(Boolean).map(resolveTikTok))).map(v=>[v.id,v])).values()];
-                if(!ids.length||!videos.length) throw new Error("Select a restaurant and enter TikTok URLs.");
-                let count=0; const rows=[];
-                for(const v of videos){
-                    const targets=ids.filter(id=>!data.video_reviews.some(r=>r.restaurant_id===id&&r.platform==="tiktok"&&r.platform_video_id===v.id));
-                    if(!targets.length)continue;
-                    if(data.video_reviews.some(r=>r.video_url===v.url && !targets.includes(r.restaurant_id))) throw new Error("This TikTok already exists on another restaurant. Check its existing record before linking another branch.");
-                    const handle=new URL(v.url).pathname.split("/")[1].slice(1);
-                    if(!/^[A-Za-z0-9_.]+$/.test(handle))throw new Error("Invalid TikTok username.");
-                    let c=data.creators.find(c=>(c.tiktok_username||"").replace(/^@/,"").toLowerCase()===handle.toLowerCase());
-                    if(!c){const res=await db.from("creators").insert({display_name:handle,tiktok_username:handle,verified:false,approved:checked("approve_creator")}).select("*").single();if(res.error)throw res.error;c=res.data;data.creators.push(c);}
-                    for(const id of targets)rows.push({restaurant_id:id,creator_id:c.id,platform:"tiktok",video_url:v.url,platform_video_id:v.id,title:videos.length===1?optional("title"):null,approved:checked("approved")});
-                }
-                if(rows.length){const res=await db.from("video_reviews").insert(rows);if(res.error)throw res.error;count=rows.length;}
-                const again=event.submitter?.id==="save-next"; busy=false;closeEditor(true);await loadData();if(again)openEditor("video_reviews",{restaurant_id:ids[0]});showMessage("dashboard-message",count+" video links saved; duplicates skipped.","success");return;
+                const count=await saveVideoLinks(ids,await prepareVideos(field("video_url")),checked("hold_pending"),optional("title"));
+                const again=event.submitter?.id==="save-next";busy=false;closeEditor(true);await loadData();
+                if(again)openEditor("video_reviews",{restaurant_id:ids[0]});
+                showMessage("dashboard-message",videoSaveSummary(count),"success");return;
             }
             if(table === "video_reviews" && editingId) $("field-video_url").value=(await resolveTikTok(field("video_url"))).url;
             const payload = buildPayload(table);
+            if(table==="creators" && permissionReady && field("permission_status")==="Declined") payload.approved=false;
+            if(table==="creators" && payload.approved && !data.creators.find(c=>c.id===editingId)?.approved && (!permissionReady || field("permission_status")!=="Granted")) throw new Error("Record permission as Granted before approving a creator.");
             if (table === "restaurants" && !( !editingId && window.selectedLocations?.size>1) && data.restaurants.some(r => r.id !== editingId && r.name.trim().toLowerCase() === payload.name.toLowerCase() && ((payload.postcode && (r.postcode || "").replace(/\s/g, "").toLowerCase() === payload.postcode.replace(/\s/g, "").toLowerCase()) || (r.address || "").trim().toLowerCase() === payload.address.toLowerCase()))) throw new Error("Possible duplicate restaurant. Check existing records.");
             if (table === "video_reviews") {
-                if (payload.platform === "tiktok" && !editingId) {
-                    const handle = new URL(payload.video_url).pathname.split("/")[1].slice(1);
-                    if (!/^[A-Za-z0-9_.]+$/.test(handle)) throw new Error("Invalid TikTok username.");
-                    let creator = data.creators.find(c => (c.tiktok_username || "").replace(/^@/, "").toLowerCase() === handle.toLowerCase());
-                    if (!creator) {
-                        const result = await db.from("creators").insert({display_name:handle,tiktok_username:handle,verified:false,approved:checked("approve_creator")}).select("*").single();
-                        if(result.error) throw result.error;
-                        creator = result.data; data.creators.push(creator);
-                    }
-                    payload.creator_id = creator.id;
+                const state=await currentCreatorState();
+                const c=matchingCreator(state.creators,creatorHandle({url:payload.video_url}));
+                if(!c)throw new Error("Add the matching TikTok creator first.");
+                if(state.permissions[c.id]?.permission_status==="Declined")throw new Error("Permission was declined for this creator.");
+                const old=data.video_reviews.find(r=>r.id===editingId);
+                payload.creator_id=c.id;
+                if(payload.approved && (!old?.approved || old.creator_id!==c.id || old.platform_video_id!==payload.platform_video_id || old.restaurant_id!==payload.restaurant_id)){
+                    payload.approved=mayAutoApprove(c,state.permissions[c.id]);
                 }
-                if (!payload.creator_id) throw new Error("Select a creator first.");
             }
+            const initialLinks=table==="restaurants"&&!editingId?field("initial_videos"):"";
+            if(initialLinks && window.selectedLocations?.size>1)throw new Error("Save the branches first, then link videos to the correct branch separately.");
+            const initialVideos=initialLinks?await prepareVideos(initialLinks):null;
             const nextVideo = table === "restaurants" && event.submitter?.id === "save-next";
 
             if(table === "restaurants" && !editingId && window.selectedLocations?.size>1){
@@ -2591,11 +2667,27 @@ $("editor-form").addEventListener(
                 const privateSave=await db.from("creator_permissions").upsert({creator_id:result.data.id,permission_status:field("permission_status"),permission_date:optional("permission_date"),contact_method:optional("contact_method"),contact_history:optional("contact_history"),progress_updates:checked("progress_updates"),monetisation:field("monetisation")});
                 if(privateSave.error){editingId=result.data.id;throw new Error("Creator saved, but private details failed: "+privateSave.error.message);}
             }
+            let initialCount=null, initialError=null;
+            if(initialVideos){
+                try{initialCount=await saveVideoLinks([result.data.id],initialVideos);}
+                catch(e){initialError=e;}
+            }
             busy = false;
 
             closeEditor(true);
 
             await loadData();
+            if(initialError){
+                openEditor("video_reviews",{restaurant_id:result.data.id,video_url:initialLinks});
+                editorDirty=true;
+                showMessage("editor-message","Restaurant saved. Videos not saved: "+errorText(initialError),"error");
+                return;
+            }
+            if(initialCount){
+                if(nextVideo)openEditor("video_reviews",{restaurant_id:result.data.id});
+                showMessage("dashboard-message","Restaurant saved. "+videoSaveSummary(initialCount),"success");
+                return;
+            }
             if (nextVideo && data.restaurants.some(r => r.id === result.data.id)) { openEditor("video_reviews", {restaurant_id:result.data.id}); $("field-restaurant_id").value = result.data.id; }
 
             if ($("dashboard-message").hidden) {
@@ -2626,6 +2718,7 @@ $("editor-form").addEventListener(
             busy = false;
 
             $("save-button").disabled = false;
+            $("save-next").disabled = false;
 
             $("close-editor").disabled = false;
 
@@ -2641,6 +2734,13 @@ $("editor-form").addEventListener(
    APPROVAL MANAGEMENT
 ========================================= */
 
+async function checkManualApproval(table,record){
+    if(table==="restaurants")return;
+    const state=await currentCreatorState();
+    const c=state.creators.find(c=>c.id===(table==="creators"?record.id:record.creator_id));
+    if(!c || state.permissions[c.id]?.permission_status!=="Granted")throw new Error("Record creator permission as Granted before approving.");
+    if(table==="video_reviews"&&!c.approved)throw new Error("Approve the creator before approving their videos.");
+}
 async function toggleApproval(table, record) {
     if(table === "creators" && !confirm(record.approved ? "Hide all content from this creator? Existing video approvals are retained." : "Restore previously approved content from this creator? Confirm permission first.")) return;
 
@@ -2653,6 +2753,7 @@ async function toggleApproval(table, record) {
     try {
 
         await requireAdmin();
+        if(!record.approved)await checkManualApproval(table,record);
 
         const { error } = await db
             .from(table)
