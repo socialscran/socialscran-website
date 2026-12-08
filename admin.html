@@ -448,7 +448,7 @@ header{background:#09291e} input,select,textarea{background:#09261e;border-color
             </div>
 
             <div class="version">
-                V0.9.15a · A–Z tags &amp; custom tags
+                V0.9.16 · Quick Add
             </div>
         </div>
 
@@ -537,6 +537,7 @@ header{background:#09291e} input,select,textarea{background:#09261e;border-color
                 rel="noopener">
                 Open public website ↗
             </a>
+            <button id="quick-add-button" class="btn full" type="button" style="margin-top:16px">⚡ Quick Add restaurant &amp; video</button>
 
         </div>
 
@@ -764,7 +765,8 @@ const titles = {
 const singular = {
     restaurants: "restaurant",
     creators: "creator",
-    video_reviews: "video"
+    video_reviews: "video",
+    quick: "Quick Add"
 };
 
 
@@ -1662,6 +1664,7 @@ function smartTags(name, cuisine = "", type = "", restaurants = data.restaurants
     add(tagsFrom(cuisine.replace(/_/g," ").replace(/\|/g,",")));
     if (n === "yannis and daddy" || n === "yannis daddy") add(["Spanish"]);
     const rules = [
+        [/\b(fine dining|fine dine)\b/, ["Fine Dining"]],
         [/\b(tapas|pinchos|pintxos|paella)\b/, ["Spanish","Tapas"]],
         [/\b(portuguese|peri peri|piri piri)\b/, ["Portuguese"]],
         [/\b(shawarma|falafel)\b/, ["Middle Eastern"]],
@@ -1770,13 +1773,13 @@ function restaurantFields(record) {
     }
     const autoTags = new Set(), rejectedTags = new Set();
     let showAllTags = false;
-    const quickTags = ["British","Italian","Indian","Chinese","Spanish","Tapas","Burgers","Pizza","Steak","Breakfast","Café","Street Food"];
+    const quickTags = ["British","Italian","Indian","Chinese","Spanish","Tapas","Burgers","Pizza","Steak","Breakfast","Café","Street Food",...(record.quick?["Fine Dining","Casual Dining","Desserts","Takeaway"]:[])];
     function applySmartTags(name, cuisine = "", type = "", reset = false) {
         if (record.id) return;
         if (reset) rejectedTags.clear();
         for (const tag of autoTags) selectedTags.delete(tag);
         autoTags.clear();
-        for (const tag of smartTags(name,cuisine,type)) if (!rejectedTags.has(tag) && !selectedTags.has(tag)) { selectedTags.add(tag); autoTags.add(tag); }
+        for (const tag of smartTags(name,[cuisine,$("field-quick_caption")?.value || ""].filter(Boolean).join(" "),type)) if (!rejectedTags.has(tag) && !selectedTags.has(tag)) { selectedTags.add(tag); autoTags.add(tag); }
         syncTags(); paintTags();
         $("smart-tag-status").textContent = autoTags.size ? "Auto-selected: " + [...autoTags].join(", ") + ". Check before saving." : "No new automatic matches. Add tags manually if needed.";
     }
@@ -1849,6 +1852,7 @@ function restaurantFields(record) {
     });
     $("editor-fields").append(lookup, results);
     addHelp("Search results: © OpenStreetMap contributors. Confirm all details before saving. Select multiple results for the same brand; each gets its own address and coordinates.");
+    const lookupHelp = $("editor-fields").lastElementChild;
 
     addField(
         "name",
@@ -2026,7 +2030,7 @@ function restaurantFields(record) {
 
     // Put address and lookup fields before tag selection on mobile.
     if (!record.id) {
-        addField("initial_videos","TikTok links (optional — one per line)","","textarea");
+        addField("initial_videos","TikTok links (optional — one per line)",record.initial_videos||"","textarea");
         addHelp("Save the restaurant and its reviews together. Only videos from approved creators with permission granted are automatically approved.");
     }
     for(const el of [categoryInput.previousElementSibling,categoryInput,tagSearch.previousElementSibling,tagSearch,tagHelp,tagBox,customTagStatus,tagStatus]) $("editor-fields").append(el);
@@ -2102,6 +2106,28 @@ function restaurantFields(record) {
         record.id ? record.approved : true
     );
     if(!record.id) addHelp("New restaurants are approved by default. They remain off the public map until they have a visible review.");
+    if(record.quick && !record.id){
+        const container=$("editor-fields");
+        const note=createElement("p","Confirm the branch, tags and video, then save. Other details are optional.","muted");
+        if(record.source==="fsa")note.textContent+=" Address from Food Standards Agency. Verify before saving.";
+        const details=createElement("details");
+        details.append(createElement("summary","Optional: map search"));
+        for(const el of [query.previousElementSibling,query,cityFilter.previousElementSibling,cityFilter,lookup,results,lookupHelp])details.append(el);
+        container.append(details);
+        const fields=["initial_videos","name","city","address","postcode"];
+        const ordered=fields.flatMap(k=>{const el=$("field-"+k);return [el.previousElementSibling,el];});
+        container.prepend(note,...ordered,postcodeBox);
+        if(!record.latitude || !record.longitude) { advanced.open=true; details.open=true; note.textContent+=" Coordinates are missing: enter the postcode to look them up, or use map search."; }
+        // Suggestions derived from the user's description/caption, not scraped from TikTok.
+        if(record.caption || record.name)applySmartTags(record.name||"",record.caption||"",record.businessType||"");
+        const caption = addField("quick_caption","Optional: paste TikTok caption to suggest tags",record.caption||"","textarea");
+        caption.placeholder="e.g. Indian fine dining";
+        const suggest=makeButton("Suggest tags from caption","btn btn-secondary",()=>applySmartTags(field("name"),caption.value,record.businessType||""));
+        container.append(suggest);
+        const anchor=categoryInput.previousElementSibling;
+        anchor.before(caption.previousElementSibling,caption,suggest);
+        if(record.latitude && record.longitude && record.name && missingOpeningHours(hoursInput.value))findOpeningHours(false);
+    }
 }
 
 
@@ -2229,7 +2255,124 @@ function videoFields(record) {
    EDITOR WINDOW - V0.8.1
 ========================================= */
 
+function quickTikTokLink(text) {
+    const values=String(text||"").match(/https:\/\/[^\s<>"']+/g)||[];
+    for(const raw of values){
+        try{
+            const u=new URL(raw.replace(/[),.;!]+$/,""));
+            if(u.protocol!=="https:"||u.username||u.password||u.port)continue;
+            if(["vm.tiktok.com","vt.tiktok.com"].includes(u.hostname)&&/^\/[a-zA-Z0-9_-]+\/?$/.test(u.pathname))return u.origin+u.pathname;
+            if(["www.tiktok.com","tiktok.com"].includes(u.hostname)&&(/^\/t\/[a-zA-Z0-9_-]+\/?$/.test(u.pathname)||/^\/@[A-Za-z0-9._]+\/(video|photo)\/\d+\/?$/.test(u.pathname)))return u.origin+u.pathname;
+        }catch{}
+    }
+    return "";
+}
+function quickSearchText(v){return String(v||"").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[’']/g,"").replace(/[^a-z0-9]+/g," ").trim();}
+function quickLocalMatches(name,area,rows=data.restaurants){
+    const n=quickSearchText(name),a=quickSearchText(area),words=n.split(" ").filter(Boolean);
+    if(n.length<2)return [];
+    return rows.filter(r=>words.every(w=>quickSearchText(r.name).includes(w))&&(!a||a.split(" ").every(w=>quickSearchText([r.city,r.address,r.postcode].join(" ")).includes(w))))
+        .sort((x,y)=>Number(quickSearchText(y.name)===n)-Number(quickSearchText(x.name)===n)||String(x.name).localeCompare(String(y.name),"en-GB"))
+        .slice(0,25);
+}
+function fsaQuickRecord(b,area){
+    const address=[b.AddressLine1,b.AddressLine2,b.AddressLine3,b.AddressLine4].filter(Boolean).join(", ");
+    const numeric=v=>v!=null&&String(v).trim()!==""&&Number.isFinite(Number(v));
+    const lat=b.geocode?.latitude,lon=b.geocode?.longitude;
+    const precise=numeric(lat)&&numeric(lon)&&Number(lat)>=49&&Number(lat)<=61&&Number(lon)>=-9&&Number(lon)<=3;
+    return {name:String(b.BusinessName||""),address,city:String(b.AddressLine4||b.AddressLine3||area||""),postcode:String(b.PostCode||""),latitude:precise?Number(lat):"",longitude:precise?Number(lon):"",businessType:String(b.BusinessType||""),source:"fsa"};
+}
+function quickFields(record){
+    const container=$("editor-fields");
+    const links=addField("quick_link","TikTok link",record.video_url||"","textarea");
+    links.placeholder="Paste a TikTok video or photo link";
+    const name=addField("quick_name","Restaurant name",record.name||"","search");
+    name.placeholder="e.g. TYGA";
+    const area=addField("quick_area","Town or postcode (optional)",record.area||"","search");
+    area.placeholder="e.g. Manchester";
+    const places=createElement("div",null,"actions");
+    for(const city of ["Manchester","Liverpool","Warrington","Chester","Leeds"])places.append(makeButton(city,"btn btn-secondary",()=>{area.value=city;renderLocal();}));
+    container.append(places);
+    const caption=addField("quick_context","Food description or caption (optional)",record.caption||"","text");caption.placeholder="e.g. Indian fine dining";
+    const local=createElement("div"),remote=createElement("div");
+    let revision=0;
+    const validLink=()=>{
+        const url=quickTikTokLink(links.value);
+        if(!url){showMessage("editor-message","Paste a valid TikTok video or short link first.","error");links.focus();}
+        return url;
+    };
+    function chooseExisting(r){
+        const url=validLink();if(!url)return;
+        ++revision;openEditor("video_reviews",{restaurant_id:r.id,video_url:url});editorDirty=true;
+        showMessage("editor-message","Existing restaurant: "+r.name+" · "+r.address+". Check the location and save.","success");
+    }
+    function chooseNew(b){
+        const url=validLink();if(!url)return;
+        const match=existingVenueMatches(b.name,b.postcode,b.address);
+        if(match.exact.length===1&&match.candidates.length===1)return chooseExisting(match.exact[0]);
+        if(match.candidates.length){
+            remote.replaceChildren(createElement("p","Possible existing restaurant. Confirm the correct branch below.","muted"));
+            for(const r of match.candidates)remote.append(makeButton("Use "+r.name+" · "+r.address,"btn btn-secondary full",()=>chooseExisting(r)));
+            remote.append(makeButton("Continue with new location: "+b.address,"btn btn-secondary full",()=>openNew(b,url)));
+            return;
+        }
+        openNew(b,url);
+    }
+    function openNew(b,url){
+        ++revision;openEditor("restaurants",{...b,quick:true,initial_videos:url,caption:caption.value});editorDirty=true;
+        if(b.postcode&&(!b.latitude||!b.longitude)){
+            const pc=$("field-postcode");pc.dispatchEvent(new Event("input",{bubbles:true}));
+        }
+    }
+    function renderLocal(){
+        ++revision;remote.replaceChildren();search.disabled=false;
+        const rows=quickLocalMatches(name.value,area.value);
+        local.replaceChildren(createElement("h3","Already on SocialScran"+(rows.length?" · "+rows.length:"")));
+        if(!rows.length)local.append(createElement("p",name.value.trim().length<2?"Enter a restaurant name.":"No existing matches. Search food businesses below.","muted"));
+        for(const r of rows)local.append(makeButton(r.name+" · "+[r.address,r.city,r.postcode].filter(Boolean).join(", "),"btn btn-secondary full",()=>chooseExisting(r)));
+    }
+    const search=makeButton("Search food businesses (FSA)","btn full",async()=>{
+        const n=name.value.trim(),a=area.value.trim();
+        if(n.length<2){showMessage("editor-message","Enter a restaurant name first.","error");return;}
+        if(!validLink())return;
+        const req=++revision;search.disabled=true;remote.textContent="Searching registered food businesses…";
+        try{
+            const {data:res,error}=await db.functions.invoke("lookup-food-by-name",{body:{name:n,area:a}});
+            if(!local.isConnected||req!==revision)return;
+            if(error||!Array.isArray(res?.establishments))throw new Error("Name lookup unavailable. Check the new lookup-food-by-name function, or use postcode lookup.");
+            remote.replaceChildren(createElement("h3","Registered food businesses"));
+            const rows=res.establishments.map(b=>fsaQuickRecord(b,a)).filter(b=>b.name&&b.address);
+            if(!rows.length)remote.append(createElement("p","No matches. Try another spelling, town or postcode.","muted"));
+            for(const r of rows)remote.append(makeButton(r.name+" · "+[r.address,r.postcode].filter(Boolean).join(", "),"btn btn-secondary full",()=>chooseNew(r)));
+            remote.append(createElement("p","Source: Food Standards Agency. Check the exact branch before saving.","muted"));
+        }catch(e){if(local.isConnected&&req===revision)remote.textContent=errorText(e);}
+        finally{if(local.isConnected&&req===revision)search.disabled=false;}
+    });
+    name.addEventListener("input",renderLocal);area.addEventListener("input",renderLocal);
+    for(const input of [name,area])input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();search.click();}});
+    const fallback=makeButton("Use postcode / manual entry instead","btn btn-secondary full",()=>{
+        const url=validLink();if(!url)return;
+        const location=area.value.trim();
+        const postcode=/^(?:GIR\s*0AA|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$/i.test(location)?location.toUpperCase():"";
+        openNew({name:name.value.trim(),city:postcode?"":location,postcode},url);
+    });
+    container.append(local,search,remote,fallback);
+    renderLocal();
+}
+function openMobileQuickImport(){
+    const raw=new URLSearchParams(location.hash.slice(1)).get("quick-add");
+    if(!raw || $("dashboard").hidden)return false;
+    if(busy || !$("editor-modal").hidden){showMessage("editor-message","A new TikTok link is waiting. Save or cancel the current entry first, then refresh to import it.","error");return false;}
+    const url=quickTikTokLink(raw);
+    if(!url){showMessage("dashboard-message","The shared item was not a valid TikTok video link.","error");return false;}
+    openEditor("quick",{video_url:url});editorDirty=true;
+    history.replaceState(null,"",location.pathname+location.search);
+    return true;
+}
+$("quick-add-button").addEventListener("click",()=>openEditor("quick"));
+window.addEventListener("hashchange",openMobileQuickImport);
 function openExtensionImport() {
+    if(openMobileQuickImport())return;
     const params = new URLSearchParams(location.hash.slice(1));
     const raw = params.get("import-tiktok");
     if (!raw || !data.restaurants.length || !$("editor-modal").hidden) return;
@@ -2263,6 +2406,8 @@ function openEditor(table, record = {}) {
         return;
     }
 
+    $("save-button").hidden = table === "quick";
+    $("save-button").textContent = table === "restaurants" && record.quick ? "Save restaurant & video" : "Save record";
     $("save-next").hidden = table !== "restaurants" && !(table === "video_reviews" && !record.id);
     $("save-next").textContent = table === "restaurants" ? "Save & Add Video" : "Save & Add Another";
     editingTable = table;
@@ -2271,12 +2416,13 @@ function openEditor(table, record = {}) {
 
     $("editor-title").textContent =
 
-        (editingId ? "Edit " : "Add ") +
-        singular[table];
+        table === "quick" ? "Quick Add" : (record.quick ? "Quick Add · Confirm location" : (editingId ? "Edit " : "Add ") + singular[table]);
 
     $("editor-fields").replaceChildren();
 
     hideMessage("editor-message");
+
+    if (table === "quick") quickFields(record);
 
     if (table === "restaurants") {
         restaurantFields(record);
@@ -2734,7 +2880,7 @@ $("editor-form").addEventListener(
 
         event.preventDefault();
 
-        if (busy) {
+        if (busy || editingTable === "quick") {
             return;
         }
 
