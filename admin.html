@@ -448,7 +448,7 @@ header{background:#09291e} input,select,textarea{background:#09261e;border-color
             </div>
 
             <div class="version">
-                V0.9.15 · Faster restaurant lookup &amp; opening hours
+                V0.9.15a · A–Z tags &amp; custom tags
             </div>
         </div>
 
@@ -1760,6 +1760,14 @@ async function lookupVenueHours(venue) {
 }
 function restaurantFields(record) {
     const selectedTags = new Set(tagsFrom(record.category));
+    // Include custom tags saved on other restaurants, without changing their records.
+    const tagCatalog = [...new Map([...FOOD_TAGS, ...selectedTags, ...data.restaurants.flatMap(r => tagsFrom(r.category))]
+        .map(tag => [tag.toLocaleLowerCase("en-GB"), tag])).values()];
+    // Keep the built-in spelling for known tags, and the current restaurant's spelling.
+    for (const tag of [...FOOD_TAGS, ...selectedTags]) {
+        const i = tagCatalog.findIndex(t => t.toLocaleLowerCase("en-GB") === tag.toLocaleLowerCase("en-GB"));
+        if (i >= 0) tagCatalog[i] = tag;
+    }
     const autoTags = new Set(), rejectedTags = new Set();
     let showAllTags = false;
     const quickTags = ["British","Italian","Indian","Chinese","Spanish","Tapas","Burgers","Pizza","Steak","Breakfast","Café","Street Food"];
@@ -1772,16 +1780,34 @@ function restaurantFields(record) {
         syncTags(); paintTags();
         $("smart-tag-status").textContent = autoTags.size ? "Auto-selected: " + [...autoTags].join(", ") + ". Check before saving." : "No new automatic matches. Add tags manually if needed.";
     }
-    function syncTags() { $("field-category").value = [...selectedTags].join(", "); editorDirty = true; }
+    function sortTags(tags) { return [...tags].sort((a,b) => a.localeCompare(b,"en-GB",{sensitivity:"base",numeric:true})); }
+    function syncTags() { $("field-category").value = sortTags(selectedTags).join(", "); editorDirty = true; }
+    function addCustomTag() {
+        if (busy) return;
+        const input = $("field-tag-search");
+        const value = input.value.trim().replace(/\s+/g," ");
+        if (!value || /[,;]/.test(value) || value.length > 50) {
+            $("custom-tag-status").textContent = "Enter one tag at a time (up to 50 characters, no commas or semicolons).";
+            return;
+        }
+        const normalized = tagsFrom(value)[0];
+        const tag = [...selectedTags,...tagCatalog].find(t => t.localeCompare(normalized,"en-GB",{sensitivity:"base"})===0)
+            || normalized.replace(/(^|\s)\p{L}/gu, char => char.toLocaleUpperCase("en-GB"));
+        if (!tagCatalog.includes(tag)) tagCatalog.push(tag);
+        selectedTags.add(tag); rejectedTags.delete(tag); autoTags.delete(tag);
+        input.value = ""; syncTags(); paintTags();
+        $("custom-tag-status").textContent = "Selected: " + tag + ". Save the restaurant to keep it available for future entries.";
+    }
     function paintTags() {
-        const search = $("tag-search")?.value.trim().toLowerCase() || "";
+        const search = $("field-tag-search")?.value.trim().toLowerCase() || "";
         const box = $("tag-options"); box.replaceChildren();
-        for (const tag of [...new Set([...FOOD_TAGS,...selectedTags])]) {
+        for (const tag of sortTags(new Set([...tagCatalog,...selectedTags]))) {
             if(search && !tag.toLowerCase().includes(search) && !selectedTags.has(tag)) continue;
             if(!search && !showAllTags && !selectedTags.has(tag) && !quickTags.includes(tag)) continue;
             const b = makeButton((selectedTags.has(tag)?"✓ ":"")+tag, selectedTags.has(tag)?"btn":"btn btn-secondary", () => { if(busy)return; if(selectedTags.has(tag)){selectedTags.delete(tag);autoTags.delete(tag);rejectedTags.add(tag);}else{selectedTags.add(tag);rejectedTags.delete(tag);} syncTags(); paintTags(); });
             b.setAttribute("aria-pressed",String(selectedTags.has(tag))); box.append(b);
         }
+        if(search) box.append(makeButton("＋ Add or select tag","btn btn-secondary",addCustomTag));
         if(!search) box.append(makeButton(showAllTags?"Show fewer tags":"Show all tags","btn btn-secondary",()=>{showAllTags=!showAllTags;paintTags();}));
     }
 
@@ -1832,13 +1858,18 @@ function restaurantFields(record) {
         true
     );
 
-    const categoryInput = addField("category", "Food tags", record.category, "text", false);
+    const categoryInput = addField("category", "Selected food tags (tap tags below to change)", sortTags(selectedTags).join(", "), "text", false);
     categoryInput.readOnly = true;
     const tagBox = createElement("div"); tagBox.id = "tag-options"; tagBox.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;margin-top:10px";
-    const tagSearch = addField("tag-search", "Find food tags", "", "search");
-    tagSearch.placeholder = "Search e.g. Spanish, Tapas, Burgers";
-    tagSearch.addEventListener("input",paintTags);
-    $("editor-fields").append(tagBox); paintTags();
+    const tagSearch = addField("tag-search", "Find or add a food tag", "", "search");
+    tagSearch.placeholder = "Search or type a new tag";
+    tagSearch.addEventListener("input", () => { $("custom-tag-status").textContent = ""; paintTags(); });
+    tagSearch.addEventListener("keydown", event => { if(event.key === "Enter") { event.preventDefault(); addCustomTag(); } });
+    const customTagStatus = createElement("p", "", "muted");
+    customTagStatus.id = "custom-tag-status";
+    customTagStatus.setAttribute("aria-live","polite");
+    const tagHelp = createElement("p", "Tap a tag to select or remove it. For a new tag, type its name and tap Add or select tag.", "muted");
+    $("editor-fields").append(tagHelp,tagBox,customTagStatus); paintTags();
     const tagStatus = createElement("p", "Tags are suggested automatically for new restaurants. Verify dietary claims manually.", "muted"); tagStatus.id = "smart-tag-status";
     $("editor-fields").append(tagStatus);
     let nameTimer;
@@ -1998,7 +2029,7 @@ function restaurantFields(record) {
         addField("initial_videos","TikTok links (optional — one per line)","","textarea");
         addHelp("Save the restaurant and its reviews together. Only videos from approved creators with permission granted are automatically approved.");
     }
-    for(const el of [categoryInput.previousElementSibling,categoryInput,tagSearch.previousElementSibling,tagSearch,tagBox,tagStatus]) $("editor-fields").append(el);
+    for(const el of [categoryInput.previousElementSibling,categoryInput,tagSearch.previousElementSibling,tagSearch,tagHelp,tagBox,customTagStatus,tagStatus]) $("editor-fields").append(el);
     const advanced = createElement("details");
     advanced.append(createElement("summary", "Advanced: map coordinates"));
     for (const el of [latitude, longitude]) advanced.append(el.previousElementSibling, el);
