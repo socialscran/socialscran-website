@@ -639,8 +639,9 @@ input:focus-visible {
     <button class="pill" data-city="Warrington">Warrington</button>
   </div>
 
+  <div style="margin:8px 0 12px"><button id="open-now-filter" class="pill" type="button" aria-pressed="false">Open now</button><small style="display:block;color:var(--muted);margin-top:5px">Based on listed weekly hours; excludes unknown or special schedules.</small></div>
   <div id="tag-filter"><strong>Food filters</strong><div id="tag-buttons"></div><div class="filter-actions"><button id="clear-tags" class="pill">Clear food filters</button><button id="filter-done" class="pill active">Done</button></div></div></div>
-  <div id="map-info" class="compact-menu" hidden><strong>Map legend</strong><div class="legend"><span style="color:var(--standard-marker)">● Standard</span><span style="color:var(--popular-marker)">● Popular</span><span style="color:#ef4444">● Trending</span><span style="color:#c99400">● Hotspot</span></div><small>V0.9.14 · New look</small></div>
+  <div id="map-info" class="compact-menu" hidden><strong>Map legend</strong><div class="legend"><span style="color:var(--standard-marker)">● Standard</span><span style="color:var(--popular-marker)">● Popular</span><span style="color:#ef4444">● Trending</span><span style="color:#c99400">● Hotspot</span></div><small>V0.9.15 · Opening hours</small></div>
   <div id="status" role="status"></div>
 
 </div>
@@ -737,6 +738,7 @@ const cities = {
 const FOOD_TAGS = ["British", "American", "Italian", "Indian", "Chinese", "Japanese", "Korean", "Thai", "Mexican", "Turkish", "Brazilian", "Greek", "Caribbean", "Vietnamese", "Middle Eastern", "Spanish", "Portuguese", "Mediterranean", "French", "Lebanese", "African", "Ethiopian", "Filipino", "Malaysian", "Indonesian", "Pakistani", "Bangladeshi", "Sri Lankan", "Nepalese", "Tapas", "Burgers", "Pizza", "Steak", "Sandwiches", "Sushi", "Pasta", "Seafood", "BBQ", "Fried Chicken", "Desserts", "Breakfast", "Street Food", "Fine Dining", "Buffet", "Takeaway", "Caf\u00e9", "Pub Food", "Casual Dining", "Halal", "Vegan", "Vegetarian", "Gluten Free"];
 function tagsFrom(value) { return String(value || "").split(/[,;]+/).map(t => t.trim()).filter(Boolean).map(t => FOOD_TAGS.find(x => x.toLowerCase() === t.toLowerCase()) || ({burger:"Burgers",sandwich:"Sandwiches",english:"British",barbecue:"BBQ",cafe:"Café"}[t.toLowerCase()]) || t); }
 let selectedTags = new Set();
+let openNowOnly=false;
 let shuffledVideos = [];
 let restaurants = [];
 let markers = [];
@@ -1051,6 +1053,81 @@ function renderTagButtons() {
   for (const tag of available) { const b=document.createElement("button"); b.className="pill"+(selectedTags.has(tag)?" active":""); b.textContent=tag; b.setAttribute("aria-pressed",String(selectedTags.has(tag))); b.onclick=()=>{selectedTags.has(tag)?selectedTags.delete(tag):selectedTags.add(tag);renderTagButtons();renderMarkers();};box.append(b); }
 }
 document.getElementById("clear-tags").onclick=()=>{selectedTags.clear();renderTagButtons();renderMarkers();};
+document.getElementById("open-now-filter").onclick=()=>{
+    openNowOnly=!openNowOnly;
+    const button=document.getElementById("open-now-filter");button.classList.toggle("active",openNowOnly);button.setAttribute("aria-pressed",String(openNowOnly));
+    renderMarkers();
+};
+setInterval(()=>{if(openNowOnly)renderMarkers();if(selectedRestaurant)updateHoursStatus(selectedRestaurant);},60000);
+
+const HOURS_SOURCE="Source: OpenStreetMap contributors";
+function hoursText(value){return String(value||"").replace(/\nSource: OpenStreetMap contributors\s*$/i,"").trim();}
+const HOURS_DAYS=["Mo","Tu","We","Th","Fr","Sa","Su"];
+function parseWeeklyHours(value){
+    const raw=hoursText(value).trim();
+    if(!raw)return null;
+    if(raw==="24/7")return Array.from({length:7},()=>[[0,1440]]);
+    const aliases={monday:"Mo",mon:"Mo",tuesday:"Tu",tue:"Tu",tues:"Tu",wednesday:"We",wed:"We",thursday:"Th",thu:"Th",thurs:"Th",friday:"Fr",fri:"Fr",saturday:"Sa",sat:"Sa",sunday:"Su",sun:"Su"};
+    const text=raw.replace(/\b(Monday|Mon|Tuesday|Tues|Tue|Wednesday|Wed|Thursday|Thurs|Thu|Friday|Fri|Saturday|Sat|Sunday|Sun)\b/gi,m=>aliases[m.toLowerCase()]).replace(/[–—]/g,"-").replace(/\r?\n/g,";").replace(/\bclosed\b/gi,"off");
+    const week=Array.from({length:7},()=>[]),assigned=new Set(),explicitClosed=new Set();
+    const rules=text.split(";").map(t=>t.trim()).filter(Boolean);
+    if(!rules.length)return null;
+    for(const rule of rules){
+        const m=rule.match(/^((?:Mo|Tu|We|Th|Fr|Sa|Su)(?:\s*-\s*(?:Mo|Tu|We|Th|Fr|Sa|Su))?(?:\s*,\s*(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:\s*-\s*(?:Mo|Tu|We|Th|Fr|Sa|Su))?)*)\s*:?\s+(off|\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}(?:\s*,\s*\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2})*)$/);
+        if(!m)return null;
+        const days=new Set();
+        for(const part of m[1].split(",")){
+            const [first,last]=part.trim().split(/\s*-\s*/);
+            const start=HOURS_DAYS.indexOf(first),end=last?HOURS_DAYS.indexOf(last):start;
+            for(let i=start;;i=(i+1)%7){days.add(i);if(i===end)break;}
+        }
+        if([...days].some(d=>assigned.has(d)))return null;
+        const intervals=[];
+        if(m[2]!=="off"){
+            for(const range of m[2].split(",")){
+                const bounds=range.trim().split(/\s*-\s*/).map(t=>{const [h,min]=t.split(":").map(Number);return h>=0&&h<=24&&min>=0&&min<60&&(h!==24||min===0)?h*60+min:NaN;});
+                const [start,end]=bounds;
+                if(!Number.isFinite(start)||!Number.isFinite(end)||start>=1440||start===end)return null;
+                intervals.push([start,end<start?end+1440:end]);
+            }
+        }
+        for(const day of days){assigned.add(day);week[day]=intervals.map(i=>[...i]);if(m[2]==="off")explicitClosed.add(day);}
+    }
+    // An explicit next-day closure can override an overnight rule; do not guess.
+    if(week.some((intervals,d)=>intervals.some(i=>i[1]>1440)&&explicitClosed.has((d+1)%7)))return null;
+    // For manual text, do not infer that omitted days are closed. OSM rules have an implicit closed default.
+    if(assigned.size<7&&!String(value||"").includes(HOURS_SOURCE))return null;
+    return week;
+}
+function weeklyStatus(value,date=new Date()){
+    const week=parseWeeklyHours(value);if(!week)return null;
+    const parts=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date).map(p=>[p.type,p.value]));
+    const day=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].indexOf(parts.weekday),minute=Number(parts.hour)*60+Number(parts.minute);
+    if(day<0||!Number.isFinite(minute))return null;
+    const today=week[day].some(([start,end])=>minute>=start&&minute<end);
+    const yesterday=week[(day+6)%7].some(([start,end])=>end>1440&&minute<end-1440);
+    return today||yesterday;
+}
+function renderHours(details,restaurant){
+    const raw=hoursText(restaurant.opening_hours);
+    const box=document.createElement("div");box.className="detail hours-detail";
+    if(!raw||/^(opening (hours|times) (not (yet )?verified|unknown|unavailable)|unknown|not known|not verified|n\/?a|tbc)[.!]?$/i.test(raw)){
+        box.textContent="🕒 Opening times not yet verified";details.append(box);return;
+    }
+    const status=document.createElement("strong");status.id="restaurant-hours-status";box.append(status);
+    const schedule=document.createElement("div");schedule.style.whiteSpace="pre-line";schedule.textContent=raw.replace(/;\s*/g,"\n").replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su)\b/g,d=>({Mo:"Mon",Tu:"Tue",We:"Wed",Th:"Thu",Fr:"Fri",Sa:"Sat",Su:"Sun"})[d]).replace(/\boff\b/g,"Closed");box.append(schedule);
+    const note=document.createElement("small");note.style.display="block";note.textContent="Listed hours may change, especially on holidays. Check before visiting.";box.append(note);
+    if(String(restaurant.opening_hours).includes(HOURS_SOURCE)){
+        const link=document.createElement("a");link.href="https://www.openstreetmap.org/copyright";link.target="_blank";link.rel="noopener noreferrer";link.textContent="© OpenStreetMap contributors";link.className="website-link";box.append(link);
+    }
+    details.append(box);updateHoursStatus(restaurant);
+}
+function updateHoursStatus(restaurant){
+    const node=document.getElementById("restaurant-hours-status");if(!node||!restaurant)return;
+    const state=weeklyStatus(restaurant.opening_hours);
+    node.textContent=state===true?"🟢 Open now (listed hours)":state===false?"Closed now (listed hours)":"🕒 Opening hours";
+}
+
 function filteredRestaurants() {
 
   const term = search.value
@@ -1074,7 +1151,7 @@ function filteredRestaurants() {
       .join(" ")
       .toLowerCase();
 
-    return matchesCity && searchableText.includes(term) && (!selectedTags.size || tagsFrom(restaurant.category).some(t=>selectedTags.has(t)));
+    return matchesCity && searchableText.includes(term) && (!selectedTags.size || tagsFrom(restaurant.category).some(t=>selectedTags.has(t))) && (!openNowOnly || weeklyStatus(restaurant.opening_hours)===true);
 
   });
 
@@ -1356,13 +1433,7 @@ function openRestaurant(restaurant) {
 
   }
 
-  addDetail(
-    details,
-    "🕒 " + (
-      restaurant.opening_hours ||
-      "Opening times not yet verified"
-    )
-  );
+  renderHours(details,restaurant);
 
   if (isDemoRestaurant(restaurant)) {
 
